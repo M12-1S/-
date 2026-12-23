@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>忘れていくロボット</title>
+<meta name="claude:search" content="容量の少ないロボットになり、残す思い出と消す思い出を選ぶ短編ノベルゲーム。文章とボタンで数分で遊べる、イラストとオルゴール風BGMつきの泣ける系の物語。">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#e6ecf2;--card:#fff;--ink:#26344a;--sub:#66758c;--lamp:#d98a1f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#172033;--card:#232f47;--ink:#eef1f7;--sub:#9dabc2;--lamp:#ffc15e}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#172033;--card:#232f47;--ink:#eef1f7;--sub:#9dabc2;--lamp:#ffc15e}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Zen Maru Gothic",sans-serif;line-height:1.9}
+main{max-width:30rem;margin:auto;padding:1.5rem 1.2rem 3rem}
+.face{width:96px;height:72px;margin:0 auto 1rem;border-radius:24px;background:var(--card);display:flex;justify-content:center;align-items:center;gap:22px}
+.face i{width:13px;height:13px;border-radius:50%;background:var(--lamp);box-shadow:0 0 12px var(--lamp)}
+h1{text-align:center;font-size:1.3rem;margin:.3rem 0}
+p{white-space:pre-line}
+.note{color:var(--sub);font-size:.9rem}
+button{display:block;width:100%;text-align:left;font:inherit;color:var(--ink);background:var(--card);border:2px solid transparent;border-radius:12px;padding:.7rem 1rem;margin:.5rem 0;cursor:pointer}
+button:hover,button:focus-visible{border-color:var(--lamp)}
+.new{border:2px dashed var(--lamp)}
+.pic{display:block;width:100%;height:auto;border-radius:16px;margin:.8rem 0}
+#snd{width:auto;margin:0 0 1rem auto;font-size:.85rem;padding:.2rem .8rem}
+</style>
+</head>
+<body>
+<main>
+<button id="snd" type="button">音：オン</button>
+<div class="face" aria-hidden="true"><i></i><i></i></div>
+<div id="v" aria-live="polite"></div>
+</main>
+<script>
+const M={
+name:["ミオがくれた名前","「きょうから、あなたはポコ！」"],
+song:["へたくそな子守歌","ミオが眠れないポコに歌ってくれた。眠らないのに。"],
+ame:["雨の日のかさ","小さなかさを、ポコの頭にだけさしてくれた。自分はびしょぬれで。"],
+kenka:["はじめてのけんか","「ポコなんか大きらい！」\nその夜、小さな声で「うそだよ」。"],
+tako:["折り紙のメダル","「せかいいちのともだち」と書いてある。"],
+door:["閉まったドア","大きくなったミオは、あまり話さなくなった。それでも毎朝「おはよう」は言ってくれた。"],
+bye:["旅立ちの朝","「行ってくるね。わたしのこと、忘れないでよ」"]
+};
+const S=[
+["6歳の春。箱を開けると、女の子がのぞきこんでいた。","name"],
+["夜。ミオは布団の中からポコを呼んだ。","song"],
+["梅雨。学校の帰り道。","ame"],
+["7歳。ポコはミオの絵を、まちがえて捨ててしまった。","kenka"],
+["ミオの8歳の誕生日。もらったのは、なぜかポコのほうだった。","tako"],
+["14歳。","door"],
+["18歳の春。玄関に大きなかばん。","bye"]
+];
+const MAX=3,v=document.getElementById("v");
+let keep=[],lost=[],i=0;
+function show(html,btns){
+ v.innerHTML=html;
+ btns.forEach(([t,f,c])=>{const b=document.createElement("button");b.innerHTML=t;b.className=c||"";b.onclick=f;v.append(b)});
+ scrollTo(0,0);
+}
+const card=k=>`<b>${M[k][0]}</b><br><span class="note">${M[k][1].replace(/\n/g,"<br>")}</span>`;
+let ac,out,on=true,step=0;
+// オリジナルの子守歌（MIDI番号、0は休み）
+const TUNE=[76,0,79,76,74,0,72,0,74,76,72,69,67,0,0,0,69,0,72,74,76,0,79,0,81,79,76,74,72,0,0,0];
+function tone(n,d=1.6,vol=.12,wait=0){
+ if(!ac||!on)return;
+ const t=ac.currentTime+wait,o=ac.createOscillator(),g=ac.createGain();
+ o.type="sine";o.frequency.value=440*2**((n-69)/12);
+ g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+d);
+ o.connect(g);g.connect(out);o.start(t);o.stop(t+d);
+}
+function tick(){
+ const s=step++%TUNE.length,n=TUNE[s];
+ // 思い出を消すほど、メロディの音が抜けていく
+ if(n&&!(s%8&&(s*5)%9<lost.length))tone(n);
+ if(s%8===0)tone([48,45,41,43][s/8],3,.09);
+}
+function startSound(){
+ const A=window.AudioContext||window.webkitAudioContext;
+ if(!A)return;
+ if(!ac){ac=new A();out=ac.createGain();out.connect(ac.destination);setInterval(()=>{if(on&&ac.state==="running")tick()},420)}
+ ac.resume();
+}
+document.getElementById("snd").onclick=e=>{
+ on=!on;e.target.textContent=on?"音：オン":"音：オフ";
+ if(on)startSound();
+ if(out)out.gain.value=on?1:0;
+};
+const R=(x,y,w,h,f,r=0)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${f}"/>`;
+const C=(x,y,r,f)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${f}"/>`;
+const L=(d,c="#4a3b39",w=2,f="none")=>`<path d="${d}" stroke="${c}" stroke-width="${w}" fill="${f}" stroke-linecap="round" stroke-linejoin="round"/>`;
+// ミオ：足元が(x,160)。sは成長ぐあい、faceは表情
+function girl(x,s,face="smile",arm="M-12-40L-20-24M12-40L20-24"){
+ const long=s>1.2?R(-25,-76,50,52,"#8a5a4a",22):C(-23,-55,10,"#8a5a4a")+C(23,-55,10,"#8a5a4a");
+ const eye=x=>`<ellipse cx="${x}" cy="-61" rx="4.5" ry="6" fill="#4a2c2a"/>`+C(x+1.5,-64,2,"#fff")+C(x-1.5,-58,1,"#fff");
+ const eyes=face==="closed"?L("M-14-61q5 5 10 0M4-61q5 5 10 0"):eye(-9)+eye(9)+(face==="angry"?L("M-15-72l10 4M15-72l-10 4"):"");
+ const mouth=face==="angry"?L("M-4-49q4-4 8 0"):L("M-4-52q4 5 8 0");
+ return `<g transform="translate(${x} 160) scale(${s})">${long}${L("M-7-14V-2M7-14V-2","#4a3b39",5)}${L(arm,"#f6cdb0",5)}${L("M-9-46H9L17-13H-17Z","#f47c92",5,"#f47c92")}${L("M-14-16H14","#fff",2)}${C(0,-64,23,"#ffe3cc")}${L("M-23-63C-30-97 30-97 23-63Q17-73 10-72Q6-69 2-75Q-8-66-23-63Z","#8a5a4a",2,"#8a5a4a")}${L("M-12-83q6-5 13-4","#c99480",3)}${eyes}${mouth}<g opacity=".7">${C(-16,-52,4.5,"#ff9a9a")}${C(16,-52,4.5,"#ff9a9a")}</g>${L("M15-82l-9-6v12ZM15-82l9-6v12Z","#ff5f7e",3,"#ff5f7e")}${C(15,-82,3,"#ffd1da")}</g>`;
+}
+// ポコ
+const bot=(x,y=160)=>`<g transform="translate(${x} ${y})">${L("M-9-9V-4M9-9V-4M-16-27L-25-20M16-27L25-20","#9fb0cc",8)}${L("M0-70V-80","#9fb0cc",3)}${L("M0-80C-12-88-5-97 0-90C5-97 12-88 0-80Z","#ff7d96",2,"#ff7d96")}${R(-17,-34,34,27,"#d3ddee",13)}${C(-29,-52,7,"#9fb0cc")}${C(29,-52,7,"#9fb0cc")}${R(-29,-72,58,42,"#fff",20)}${R(-22,-64,44,27,"#3b4664",13)}${C(-10,-52,5.5,"#ffc04d")}${C(10,-52,5.5,"#ffc04d")}${C(-8,-54,2,"#fff")}${C(12,-54,2,"#fff")}${L("M-3-44q3 3 6 0","#ffc04d",2)}<g opacity=".8">${C(-17,-43,3,"#ff8fa3")}${C(17,-43,3,"#ff8fa3")}</g>${L("M0-17C-8-22-4-29 0-24C4-29 8-22 0-17Z","#ff7d96",1,"#ff7d96")}</g>`;
+const note=(x,y)=>C(x,y,5,"#ffd77a")+L(`M${x+4} ${y}v-20l9 5`,"#ffd77a",3);
+function pic(k){
+ const P={
+ name:["#ffe3e8","#e8c39e",bot(195,150)+R(155,118,80,42,"#c99763",3)+L("M155 118l-22-16M235 118l22-16","#c99763",9)+girl(100,.95)],
+ song:["#293457","#4b5580",C(265,38,18,"#ffe9a8")+C(274,32,16,"#293457")+girl(115,.95,"closed")+bot(205)+note(145,55)+note(172,35)],
+ ame:["#aebccd","#7f8fa3",L("M25 20l-8 20M75 50l-8 20M130 15l-8 20M285 35l-8 20M255 100l-8 20M45 105l-8 20M300 130l-8 20M105 45l-8 20","#eef5ff")+girl(130,1,"smile","M-12-40L-20-24M12-40L32-58")+L("M162 102L190 68","#4a3b39",3)+L("M145 70Q190 20 235 70Z","#f2b33d",2,"#f2b33d")+bot(190)],
+ kenka:["#f6d2b8","#c99a7e",girl(90,1,"angry")+bot(230)+L("M140 130l20-6 -6 12 8 12 -24 4Z","#8a8a8a",1,"#fff")+L("M170 122l20 8 -5 26 -20-6 8-13Z","#8a8a8a",1,"#fff")],
+ tako:["#fff0bd","#e3b978",girl(115,1.05,"smile","M-12-40L-20-24M12-40L34-34")+bot(205)+L("M190 128L205 144L220 128","#3d7edb",4)+L("M205 137l4 7 9 1-7 6 2 9-8-5-8 5 2-9-7-6 9-1Z","#e0462f",1,"#f4613f")+C(40,40,4,"#e0667a")+C(280,55,4,"#3d7edb")+C(245,25,4,"#4caf7a")],
+ door:["#d5d9e2","#a5a9b8",R(190,30,75,130,"#8d6e63",3)+C(202,100,4,"#ffd77a")+girl(160,1.3)+bot(75)],
+ bye:["#cfeaff","#b9a58c",R(205,25,80,135,"#fff6d8",3)+girl(175,1.45,"smile","M-12-40L-20-24M12-40L27-60")+R(212,124,34,34,"#3f6f8f",5)+L("M222 124v-8h14v8","#3f6f8f",4)+bot(80)]
+ }[k];
+ return `<svg class="pic" viewBox="0 0 320 180" role="img" aria-label="${M[k][0]}の場面のミオとポコ">${R(0,0,320,180,P[0])}${R(0,155,320,25,P[1])}${[[22,30],[298,24],[282,82],[34,92]].map(([x,y])=>L(`M${x} ${y-7}q1 6 7 7q-6 1-7 7q-1-6-7-7q6-1 7-7Z`,"#fff",1,"#fff")).join("")}${P[2]}</svg>`;
+}
+function title(){
+ keep=[];lost=[];i=0;
+ show(`<h1>忘れていくロボット</h1><p>あなたは古い家庭用ロボット。
+覚えておける思い出は、${MAX}つだけ。</p>`,[["電源を入れる",()=>{startSound();scene()}]]);
+}
+function scene(){
+ if(i>=S.length)return end();
+ const [t,k]=S[i];
+ show(`${pic(k)}<p>${t}</p><p>${M[k][1]}</p>`,[["この思い出を保存する",()=>save(k)]]);
+}
+function save(k){
+ if(keep.length<MAX){tone(84,.5,.1);tone(91,.7,.1,.12);keep.push(k);i++;return scene()}
+ show(`<p>容量がいっぱいです。
+ひとつ選んで、消してください。消した思い出は戻りません。</p>`,
+ [...keep,k].map(x=>[(x===k?"<span class='note'>今の思い出</span><br>":"")+card(x),()=>{
+  tone(67,.6,.14);tone(60,1.2,.14,.25);lost.push(x);keep=[...keep,k].filter(y=>y!==x);i++;
+  show(`<p>「${M[x][0]}」を消去しています……
+完了しました。
+${x==="name"?"\n……わたしは、なんという名前でしたか。":""}</p>`,[["つづける",scene]]);
+ },x===k?"new":""]));
+}
+function end(){
+ show(`<p>それから、長い時間がたった。
+ある冬の夜、ポコの中で、小さな音がした。
+
+故障。
+残していた思い出も、ミオの名前も、ぜんぶ消えてしまった。</p><p class="note">記憶：0件</p>`,[["……",()=>{lost=Object.keys(M);lab()}]]);
+}
+function search(){
+ const has=k=>keep.includes(k);
+ const lines=keep.map(k=>`<p class="note">再生中：${M[k][0]}</p>${pic(k)}`).join("");
+ const say=has("name")?"「……ミオがくれた名前は、ポコです。おかえりなさい、ミオ」":has("bye")?"「忘れないで、と言われました。おかえりなさい」":"「すみません。お名前が、見つかりません。でも、あなたの声を聞くと、ランプがあたたかくなります」";
+ show(`${lines}<p>${say}</p>`,[["……",last]]);
+}
+function last(){
+ const gone=lost.map(k=>"「"+M[k][0]+"」").join("\n");
+ show(`<p>女の人は、ポコをそっと抱きしめた。
+
+「いいんだよ。ポコが手放したぶんは」</p><p>${gone}</p><p>「ぜんぶ、わたしが覚えてるから」
+
+それから、となりの子に言った。
+「この子はね、ポコ。お母さんの、せかいいちのともだち」
+
+ランプが、ゆっくり消える。
+最後に保存されたのは、「おかえり」だった。</p><p class="note">おわり</p>`,[["もう一度、ちがう思い出を選ぶ",title]]);
+}
+// 博士になったミオ
+const doctor=()=>R(60,40,60,66,"#8a5a4a",28)
+ +L("M81 143V156M99 143V156","#4a3b39",8)
+ +L("M76 95H104L118 144H62Z","#b7c6d8",3,"#fff")
+ +L("M81 95L90 114L99 95Z","#f47c92",2,"#f47c92")
+ +L("M90 114V142","#b7c6d8",2)+C(96,123,2,"#8fa3bd")+C(96,134,2,"#8fa3bd")
+ +L("M75 102L66 128M105 102Q128 122 160 122","#b7c6d8",13)
+ +L("M75 102L66 128M105 102Q128 122 160 122","#fff",9)
+ +C(65,133,5,"#ffe3cc")+C(167,122,5,"#ffe3cc")
+ +C(90,69,26,"#ffe3cc")
+ +L("M64 70C56 32 124 32 116 70Q104 58 98 57Q92 66 64 70Z","#8a5a4a",2,"#8a5a4a")
+ +[79,101].map(x=>`<ellipse cx="${x}" cy="74" rx="4" ry="5" fill="#4a2c2a"/>`+C(x+1.5,72,1.7,"#fff")+`<circle cx="${x}" cy="74" r="9" fill="none" stroke="#d98a1f" stroke-width="2"/>`).join("")
+ +L("M88 73q2-2 4 0","#d98a1f",2)+L("M85 86q5 5 10 0")
+ +C(70,83,4,"#ffb0b0")+C(110,83,4,"#ffb0b0");
+// 研究所の場面。tear=trueで涙を流す
+function scene2(tear){
+ const me=`<g transform="translate(${tear?160:205} 168) scale(${tear?1.8:1.1})">${bot(0,0)}${tear?[-10,10].map(x=>`<path d="M${x} -47q-5 8 0 10q5-2 0-10Z" fill="#6cc6ff"><animateTransform attributeName="transform" type="translate" values="0 0;0 20" dur="1.8s" repeatCount="indefinite"/></path>`).join(""):""}</g>`;
+ const mio=tear?"":doctor()+R(232,35,66,44,"#3b4664",6)+L("M240 58h12l6-12 8 24 6-12h16","#7dffb0",2);
+ return `<svg class="pic" viewBox="0 0 320 180" role="img" aria-label="${tear?"涙を流すポコ":"研究者になったミオとポコ"}">${R(0,0,320,180,tear?"#ffe9d6":"#dcebf2")}${R(0,155,320,25,"#b3c2d1")}${mio}${me}</svg>`;
+}
+function lab(){
+ show(`${scene2()}<p>何年も、何年もたった。
+
+ロボットの研究者になった女の人が、こわれたポコの前に座っている。
+
+「待たせてごめんね。今度は、わたしが直す番」</p>`,[["記憶を復元する",restore]]);
+}
+function restore(){
+ if(!keep.includes("name")&&!keep.includes("bye"))return bad();
+ lost=[];
+ const list=Object.keys(M).map(k=>`${M[k][0]}　${keep.includes(k)?"こわれたデータから復元":"ミオの記憶から復元"}`).join("\n");
+ show(`<p class="note">${list}</p><p>ポコが手放した思い出も、ミオはぜんぶ覚えていた。
+
+「記憶は戻ったよ。それから、もうひとつ。
+あのころのあなたには、なかったもの」</p>`,[["感情機能を追加する",cry]]);
+}
+function bad(){
+ show(`${scene2()}<p>復元に失敗しました。
+
+名前も、約束も、ポコは自分で手放していた。
+記憶をつなぎ直すための手がかりが、どこにも残っていない。
+
+ランプがともる。ポコはミオを見上げて、言った。
+
+「はじめまして。あなたのお名前を、教えてください」
+
+ミオは長いあいだ黙って、それから、笑おうとした。
+
+「……ミオ。ミオっていうの」</p><p class="note">ポコに残してほしかったものは、何だったでしょう。</p>${tag("バッドエンド")}`,[["もう一度、ちがう思い出を選ぶ",title]]);
+}
+const seen=new Set();
+const tag=n=>{seen.add(n);return `<p class="note">${n}\n集めたエンド：${seen.size}／6</p>`};
+function other(name,pics,text){
+ show(`${pics}<p>${text}</p>${tag(name)}`,[["もう一度、ちがう思い出を選ぶ",title]]);
+}
+function cry(){
+ const has=k=>keep.includes(k);
+ if(!(has("name")&&has("bye"))){
+  if(has("door")&&!has("kenka"))return other("すれちがいエンド",pic("door"),"感情が動きはじめる。ポコの中に強く残っていたのは、閉まったドアだった。仲直りのしかたは、残っていない。\n\n「ミオ。わたしは、きらわれたのですね」\n\n「ちがう。ちがうよ」\n\nミオは何度も言った。伝わるまで、毎日言うことにした。");
+  if(has("name"))return other("名前エンド",pic("name"),"「わたしはポコです」\n\n名前は覚えている。けれど、待っていた理由が見つからない。ランプはともったまま、涙は出なかった。\n\nミオはその手を取った。「いいよ。理由は、これから作ろう」");
+  return other("約束エンド",pic("bye"),"「忘れないで、と言われました。だれに言われたのか、探しています」\n\nポコは玄関へ歩いていき、ドアの前に座った。\n\nミオはとなりに座って、「ただいま」と言った。");
+ }
+ tone(72,2.5,.1);tone(76,2.5,.1,.3);tone(79,3,.1,.6);
+ show(`${scene2(true)}<p>ランプが、ゆっくりともる。
+
+雨の日のかさ。折り紙のメダル。「うそだよ」の小さな声。
+あのとき分からなかったことが、いっぺんに流れこんでくる。
+
+ポコの目から、しずくがこぼれた。
+
+「……ミオ。これは、故障ですか」
+
+ミオは泣きながら笑って、首をふった。
+
+「ううん。それはね、うれしいっていうの」</p>${has("tako")?`<p>ポコは胸の奥から、古い折り紙のメダルを取り出した。\n\n「これは、お返しします。せかいいちのともだちへ」</p>${pic("tako")}`:""}${tag(has("tako")?"ひみつのメダルエンド":"トゥルーエンド")}`,[["もう一度、最初から",title]]);
+}
+title();
+</script>
+</body>
+</html>
